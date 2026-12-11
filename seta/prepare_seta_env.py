@@ -182,8 +182,8 @@ def main() -> None:
     parser.add_argument(
         "--episode-timeout",
         type=float,
-        default=900.0,
-        help="Per-episode wall-clock cap in seconds (0 disables; default 900s matching SETA).",
+        default=1800.0,
+        help="Per-episode wall-clock cap in seconds (0 disables; default 1800s covers setup+32t+scoring).",
     )
     parser.add_argument(
         "--context-limit",

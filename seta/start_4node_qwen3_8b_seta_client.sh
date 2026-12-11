@@ -9,7 +9,7 @@ set -euo pipefail
 #   - Batch: 8 groups x 16 trials = 128 episodes/step (true within-group GRPO centering)
 #   - Optimizer (Table 9): LR=1.7e-5, WD=0.017, beta1=0.9, beta2=0.999, eps=1e-8, grad_clip=1.0
 #   - PPO Clip & IS Cap (Table 9): eps_clip=0.4 ([0.6, 1.4]), mis_token_high=5.0, kl_penalty_coef=0.0
-#   - Rollout caps: max_turns=32, episode_timeout=900s, max_tokens=16384, Terminus-2 36864 ctx (summarize 28000)
+#   - Rollout caps: max_turns=32, episode_timeout=1800s, max_concurrent=32, max_tokens=16384, Terminus-2 36864 ctx (summarize 28000)
 #   - Checkpoints every 10 steps (save_every=10) for Terminal-Bench 2.0 comparison vs Base Qwen3-8B
 #
 # Usage (on yzwliam-rl-cpu co-located with Ray head node):
@@ -41,7 +41,7 @@ NUM_EPOCHS="${NUM_EPOCHS:-2}"
 MAX_TOKENS="${MAX_TOKENS:-16384}"
 GROUPS_PER_BATCH="${GROUPS_PER_BATCH:-8}"
 GROUP_SIZE="${GROUP_SIZE:-16}"
-MAX_CONCURRENT_ROLLOUTS="${MAX_CONCURRENT_ROLLOUTS:-64}"
+MAX_CONCURRENT_ROLLOUTS="${MAX_CONCURRENT_ROLLOUTS:-32}"
 SAVE_EVERY="${SAVE_EVERY:-10}"
 SEED="${SEED:-42}"
 
