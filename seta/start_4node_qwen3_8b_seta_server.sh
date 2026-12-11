@@ -19,7 +19,11 @@ MODEL_PATH="${MODEL_PATH:-/models/Qwen3-8B}"
 BASE_MODEL="${BASE_MODEL:-Qwen/Qwen3-8B}"
 MODEL_TYPE="${MODEL_TYPE:-qwen3-8B}"
 PORT="${PORT:-26917}"
-LR="${LR:-1e-6}"
+LR="${LR:-1.7e-5}"
+WEIGHT_DECAY="${WEIGHT_DECAY:-0.017}"
+ADAM_BETA1="${ADAM_BETA1:-0.9}"
+ADAM_BETA2="${ADAM_BETA2:-0.999}"
+ADAM_EPS="${ADAM_EPS:-1e-8}"
 MAX_TOKENS_PER_GPU="${MAX_TOKENS_PER_GPU:-20480}"
 SGLANG_CTX_LEN="${SGLANG_CTX_LEN:-40960}"
 SGLANG_MAX_TOTAL_TOKENS="${SGLANG_MAX_TOTAL_TOKENS:-262144}"
@@ -115,7 +119,7 @@ echo "  EXP_NAME  : ${EXP_NAME}"
 echo "  MODEL     : ${MODEL_PATH} (${BASE_MODEL}, type=${MODEL_TYPE})"
 echo "  TOPOLOGY  : Actor=2x8 H20 (TP2 x PP1 x CP2 = DP4, max_tokens_per_gpu=${MAX_TOKENS_PER_GPU} -> 40960)"
 echo "              Rollout=2x8 H20 (8 x TP2 SGLang engines, ctx=${SGLANG_CTX_LEN}, deterministic=${TINKER_DETERMINISTIC}, balanced router)"
-echo "  LR        : ${LR}, PORT=${PORT}"
+echo "  OPTIM     : LR=${LR}, WD=${WEIGHT_DECAY}, beta1=${ADAM_BETA1}, beta2=${ADAM_BETA2}, eps=${ADAM_EPS}, PORT=${PORT}"
 echo "  CKPT_ROOT : ${CKPT_ROOT}"
 echo "  LOG_FILE  : ${LOG_FILE}"
 
@@ -152,6 +156,10 @@ nohup python -u "${RL_ROOT}/miles/serve_tinker.py" \
   --bf16 \
   --optimizer adam \
   --lr "${LR}" \
+  --weight-decay "${WEIGHT_DECAY}" \
+  --adam-beta1 "${ADAM_BETA1}" \
+  --adam-beta2 "${ADAM_BETA2}" \
+  --adam-eps "${ADAM_EPS}" \
   --optimizer-cpu-offload \
   --overlap-cpu-optimizer-d2h-h2d \
   --use-precision-aware-optimizer \

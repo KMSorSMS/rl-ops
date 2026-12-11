@@ -3,22 +3,23 @@ set -euo pipefail
 
 # Official-aligned Qwen3-8B Full-FT SETA-Env RL Client (runs on yzwliam-rl-cpu).
 #
-# Reproduces CAMEL-AI SETA (arXiv:2607.10891) Qwen3-8B-SETA-Env-RL on full 4,561-task SETA-Env:
+# Reproduces CAMEL-AI SETA (arXiv:2607.10891, Table 9) Qwen3-8B-SETA-Env-RL on full 4,561-task SETA-Env:
 #   - Full-FT (lora_rank=0) on Qwen/Qwen3-8B (native 40,960 context)
 #   - Dataset: full audited SETA-Env (SETA_Synth + SETA_Evolve, 4,561 CPU tasks)
-#   - Batch: 16 groups x 8 trials = 128 episodes/step
-#   - LR=1e-6, kl_penalty_coef=0.0, grad_clip_norm=1.0, temperature=1.0
-#   - Max per-turn response tokens: 16384; Terminus-2 context limit 36864 (summarize at 28000)
+#   - Batch: 8 groups x 16 trials = 128 episodes/step (true within-group GRPO centering)
+#   - Optimizer (Table 9): LR=1.7e-5, WD=0.017, beta1=0.9, beta2=0.999, eps=1e-8, grad_clip=1.0
+#   - PPO Clip & IS Cap (Table 9): eps_clip=0.4 ([0.6, 1.4]), mis_token_high=5.0, kl_penalty_coef=0.0
+#   - Rollout caps: max_turns=32, episode_timeout=900s, max_tokens=16384, Terminus-2 36864 ctx (summarize 28000)
 #   - Checkpoints every 10 steps (save_every=10) for Terminal-Bench 2.0 comparison vs Base Qwen3-8B
 #
 # Usage (on yzwliam-rl-cpu co-located with Ray head node):
 #   bash start_4node_qwen3_8b_seta_client.sh [EXP_NAME]
 
-EXP_NAME="${1:-exp-qwen3-8b-fullft-seta-4node-01}"
+EXP_NAME="${1:-exp-qwen3-8b-fullft-seta-4node-02}"
 RL_ROOT="${RL_ROOT:-/mnt/devpod-home/yzwliam/rl-prj}"
 RUNS_DIR="${RUNS_DIR:-${RL_ROOT}/runs}"
 SEC="/mnt/devpod-home/yzwliam/.secrets-sap3"
-VF_CONFIG="${VF_CONFIG:-${RL_ROOT}/seta-tasks/alidev1-qwen3-8b-seta-full-36k.json}"
+VF_CONFIG="${VF_CONFIG:-${RL_ROOT}/seta-tasks/alidev1-qwen3-8b-seta-full-36k-32t.json}"
 AENV_BIN="${AENV_BIN:-${RL_ROOT}/tools/agentenv/aenv}"
 
 export TINKER_BASE_URL="${TINKER_BASE_URL:-http://127.0.0.1:26917}"
@@ -27,12 +28,19 @@ export E2B_API_KEY="$(cat "${SEC}/aenv-key")"
 export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
 
-LR="${LR:-1e-6}"
+LR="${LR:-1.7e-5}"
+WEIGHT_DECAY="${WEIGHT_DECAY:-0.017}"
+ADAM_BETA1="${ADAM_BETA1:-0.9}"
+ADAM_BETA2="${ADAM_BETA2:-0.999}"
+ADAM_EPS="${ADAM_EPS:-1e-8}"
+GRAD_CLIP_NORM="${GRAD_CLIP_NORM:-1.0}"
+LOSS_FN_CONFIG="${LOSS_FN_CONFIG:-{\"clip_low_threshold\":0.6,\"clip_high_threshold\":1.4}}"
+MIS_TOKEN_HIGH="${MIS_TOKEN_HIGH:-5.0}"
 MAX_STEPS="${MAX_STEPS:-300}"
 NUM_EPOCHS="${NUM_EPOCHS:-2}"
 MAX_TOKENS="${MAX_TOKENS:-16384}"
-GROUPS_PER_BATCH="${GROUPS_PER_BATCH:-16}"
-GROUP_SIZE="${GROUP_SIZE:-8}"
+GROUPS_PER_BATCH="${GROUPS_PER_BATCH:-8}"
+GROUP_SIZE="${GROUP_SIZE:-16}"
 MAX_CONCURRENT_ROLLOUTS="${MAX_CONCURRENT_ROLLOUTS:-64}"
 SAVE_EVERY="${SAVE_EVERY:-10}"
 SEED="${SEED:-42}"
@@ -87,7 +95,8 @@ echo "=== Starting 4-Node Qwen3-8B Full-FT SETA-Env RL Client ==="
 echo "  EXP_NAME   : ${EXP_NAME}"
 echo "  VF_CONFIG  : ${VF_CONFIG}"
 echo "  AENV_BIN   : ${AENV_BIN} ($(${AENV_BIN} --version 2>/dev/null || echo unknown))"
-echo "  LR         : ${LR}, KL=0.0, GRAD_CLIP=1.0, LORA_RANK=0 (Full-FT)"
+echo "  OPTIM      : LR=${LR}, WD=${WEIGHT_DECAY}, beta1=${ADAM_BETA1}, beta2=${ADAM_BETA2}, eps=${ADAM_EPS}, grad_clip=${GRAD_CLIP_NORM}"
+echo "  PPO/IS     : loss_fn=ppo, loss_fn_config=${LOSS_FN_CONFIG}, mis_token_high=${MIS_TOKEN_HIGH}, KL=0.0, LORA_RANK=0 (Full-FT)"
 echo "  BATCH      : ${GROUPS_PER_BATCH} groups x ${GROUP_SIZE} = $((GROUPS_PER_BATCH * GROUP_SIZE)) episodes/step (max_concurrent=${MAX_CONCURRENT_ROLLOUTS})"
 echo "  RUN_DIR    : ${RUN_DIR}"
 
@@ -110,9 +119,15 @@ exec /usr/local/bin/py-tinker -u -m tinker_cookbook.recipes.verifiers_rl.train \
   max_concurrent_rollouts="${MAX_CONCURRENT_ROLLOUTS}" \
   lora_rank=0 \
   loss_fn=ppo \
+  loss_fn_config="${LOSS_FN_CONFIG}" \
+  mis_token_high="${MIS_TOKEN_HIGH}" \
   kl_penalty_coef=0.0 \
-  grad_clip_norm=1.0 \
+  grad_clip_norm="${GRAD_CLIP_NORM}" \
   learning_rate="${LR}" \
+  weight_decay="${WEIGHT_DECAY}" \
+  adam_beta1="${ADAM_BETA1}" \
+  adam_beta2="${ADAM_BETA2}" \
+  adam_eps="${ADAM_EPS}" \
   max_steps="${MAX_STEPS}" \
   eval_every=0 \
   save_every="${SAVE_EVERY}" \

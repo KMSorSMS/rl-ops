@@ -96,8 +96,9 @@ def build_vf_env_config(
     max_turns: int,
     context_limit: int,
     summarize_threshold: int,
+    episode_timeout: float | None = None,
 ) -> dict[str, Any]:
-    return {
+    cfg: dict[str, Any] = {
         "taskset": {
             "tasks": tasks,
             "local_tasks_dir": local_tasks_dir,
@@ -144,6 +145,9 @@ def build_vf_env_config(
             },
         },
     }
+    if episode_timeout is not None and episode_timeout > 0:
+        cfg["timeout"] = {"episode": float(episode_timeout)}
+    return cfg
 
 
 def main() -> None:
@@ -174,7 +178,13 @@ def main() -> None:
     parser.add_argument("--api-url", default="http://127.0.0.1:28300")
     parser.add_argument("--tunnel-url", default="http://192.168.200.15:28303")
     parser.add_argument("--tunnel-port", type=int, default=28301)
-    parser.add_argument("--max-turns", type=int, default=64)
+    parser.add_argument("--max-turns", type=int, default=32)
+    parser.add_argument(
+        "--episode-timeout",
+        type=float,
+        default=900.0,
+        help="Per-episode wall-clock cap in seconds (0 disables; default 900s matching SETA).",
+    )
     parser.add_argument(
         "--context-limit",
         type=int,
@@ -212,6 +222,7 @@ def main() -> None:
         max_turns=args.max_turns,
         context_limit=args.context_limit,
         summarize_threshold=args.summarize_threshold,
+        episode_timeout=args.episode_timeout if args.episode_timeout > 0 else None,
     )
 
     if args.validate_harbor:
@@ -240,6 +251,7 @@ def main() -> None:
         "parse_errors": report["parse_errors"],
         "tasks_sha256": report["tasks_sha256"],
         "max_turns": args.max_turns,
+        "episode_timeout": args.episode_timeout,
         "context_limit": args.context_limit,
         "summarize_threshold": args.summarize_threshold,
     }
