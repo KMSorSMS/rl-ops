@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Declarative Terminal-Bench 2.0 (89 tasks) evaluator via vf-run + verifiers-agentenv + sap3.
-# Runs on yzwliam-rl-cpu against any OpenAI-compatible SGLang server (Base Qwen3-8B or RL Step N).
+# Declarative Terminal-Bench 2.0 (89 tasks) evaluator via vf-run + verifiers-agentenv + AgentENV.
+# Runs on CPU workbench against any OpenAI-compatible SGLang server (Base Qwen3-8B or RL Step N).
 #
 # Usage:
 #   # Dry-run config validation (does not require live SGLang or sap3 sandboxes)
@@ -15,13 +15,16 @@ set -euo pipefail
 #   BASE_URL=http://127.0.0.1:8000/v1 bash run_tb2_eval.sh tb2-qwen3-8b-base
 #   BASE_URL=http://127.0.0.1:8000/v1 bash run_tb2_eval.sh tb2-qwen3-8b-step000010
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/common.sh
+source "${SCRIPT_DIR}/../lib/common.sh"
+
 RUN_NAME="${1:-tb2-qwen3-8b-eval}"
-RL_ROOT="${RL_ROOT:-/mnt/devpod-home/yzwliam/rl-prj}"
-SEC="/mnt/devpod-home/yzwliam/.secrets-sap3"
+rlops_init_common_defaults
+
 TB2_CONFIG="${TB2_CONFIG:-${RL_ROOT}/seta-tasks/alidev1-tb2-qwen3-8b.toml}"
 EVAL_OUT_DIR="${EVAL_OUT_DIR:-${RL_ROOT}/evals/terminal-bench-2}"
 VF_RUN_BIN="${VF_RUN_BIN:-/opt/venvs/tinker/bin/vf-run}"
-AENV_BIN="${AENV_BIN:-${RL_ROOT}/tools/agentenv/aenv}"
 
 BASE_URL="${BASE_URL:-http://127.0.0.1:8000/v1}"
 MODEL_NAME="${MODEL_NAME:-Qwen/Qwen3-8B}"
@@ -29,14 +32,11 @@ NUM_ROLLOUTS="${NUM_ROLLOUTS:-1}"
 MAX_CONCURRENT="${MAX_CONCURRENT:-32}"
 LIMIT="${LIMIT:-}"
 DRY_RUN="${DRY_RUN:-0}"
-TUNNEL_URL="${TUNNEL_URL:-http://192.168.200.15:28303}"
-TUNNEL_PORT="${TUNNEL_PORT:-28301}"
-TUNNEL_REMOTE_PORT="${TUNNEL_REMOTE_PORT:-28303}"
+TUNNEL_URL="${TUNNEL_URL:-http://${SAP3_TUNNEL_BIND_IP}:${SAP3_TUNNEL_REMOTE_PORT}}"
+TUNNEL_PORT="${TUNNEL_PORT:-${SAP3_TUNNEL_LOCAL_PORT}}"
 
 export EVAL_API_KEY="${EVAL_API_KEY:-dummy-local-sglang}"
-export E2B_API_KEY="$(cat "${SEC}/aenv-key")"
-export HF_HUB_OFFLINE=1
-export TRANSFORMERS_OFFLINE=1
+rlops_load_e2b_api_key
 
 if [ ! -x "${VF_RUN_BIN}" ]; then
   echo "ERROR: vf-run not executable at ${VF_RUN_BIN}" >&2
@@ -74,24 +74,8 @@ if [ "${DRY_RUN}" = "1" ]; then
   exec "${VF_RUN_BIN}" @ "${TB2_CONFIG}" "${EXTRA_ARGS[@]}" --dry-run True
 fi
 
-# 1. Ensure sap3 forward (28300->18300) + reverse (TUNNEL_REMOTE_PORT->TUNNEL_PORT) SSH tunnel is alive
-if ! curl -sf -m 3 http://127.0.0.1:28300/health >/dev/null 2>&1; then
-  echo "Starting sap3 AgentENV SSH tunnel (28300->18300, ${TUNNEL_REMOTE_PORT}->${TUNNEL_PORT})..."
-  nohup ssh -F /dev/null -NT \
-    -o ExitOnForwardFailure=yes \
-    -o IdentitiesOnly=yes \
-    -o ServerAliveInterval=20 \
-    -o ServerAliveCountMax=3 \
-    -o UserKnownHostsFile="${SEC}/known_hosts" \
-    -i "${SEC}/agentenv_sap3_ed25519" \
-    -p 15013 \
-    -L 127.0.0.1:28300:127.0.0.1:18300 \
-    -R "192.168.200.15:${TUNNEL_REMOTE_PORT}:127.0.0.1:${TUNNEL_PORT}" \
-    yzw@117.74.64.224 </dev/null >/tmp/sap3_eval_tunnel.log 2>&1 &
-  sleep 2
-fi
-
-curl -sf -m 5 http://127.0.0.1:28300/health >/dev/null || { echo "ERROR: sap3 AgentENV 28300 unreachable" >&2; exit 1; }
+# 1. Ensure AgentENV tunnel + eval SGLang endpoint are reachable
+rlops_ensure_sap3_tunnel "/tmp/sap3_eval_tunnel.log" 0
 curl -sf -m 5 "${BASE_URL}/models" >/dev/null || { echo "ERROR: Eval SGLang endpoint ${BASE_URL}/models unreachable" >&2; exit 1; }
 
 echo "=== Starting Terminal-Bench 2.0 Evaluation ==="
@@ -106,10 +90,9 @@ set +e
 RC=$?
 set -e
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TRACES_FILE="${EVAL_OUT_DIR}/${RUN_NAME}/traces.jsonl"
 if [ -f "${TRACES_FILE}" ]; then
-  /usr/local/bin/py-tinker "${SCRIPT_DIR}/summarize_tb2_eval.py" "${TRACES_FILE}"
+  "${PY_TINKER_BIN}" "${SCRIPT_DIR}/summarize_tb2_eval.py" "${TRACES_FILE}"
 fi
 
 exit "${RC}"
