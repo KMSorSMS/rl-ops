@@ -123,7 +123,7 @@ def build_vf_env_config(
                     "UV_INSTALLER_GITHUB_BASE_URL": "https://gh-proxy.com/https://github.com",
                 },
                 "sandbox_timeout": 1800,
-                "stream_idle_timeout": 150,
+                "stream_idle_timeout": 600,
                 "max_sandbox_lifetime": 7200,
                 "lease_warn_interval": 1800,
             },
@@ -194,8 +194,8 @@ def main() -> None:
     parser.add_argument(
         "--summarize-threshold",
         type=int,
-        default=96000,
-        help="Terminus-2 summarization threshold.",
+        default=0,
+        help="Terminus-2 proactive_summarization_threshold (FREE tokens headroom; 0 disables proactive summarization within context_limit to match official SETA).",
     )
     parser.add_argument("--include-gpu", action="store_true")
     parser.add_argument("--include-compose", action="store_true")

@@ -5,8 +5,8 @@ set -euo pipefail
 #
 # Reproduces CAMEL-AI SETA (arXiv:2607.10891) Qwen3-8B RL on full audited SETA-Env (4,561 tasks):
 #   - 2 trainer nodes (16xH20): TP=2 x PP=1 x CP=2 -> DP=4, max_tokens_per_gpu=20480 -> 40960 native ctx
-#   - 2 rollout nodes (16xH20): 8 x TP2 SGLang engines (8 GB weights/GPU, Radix Cache + Overlap Schedule +
-#     Custom NVLink AllReduce ON -> ~120-160 tok/s/req, balanced router abs=4, rel=1.2)
+#   - 2 rollout nodes (16xH20): 8 x TP2 SGLang engines (8 GB weights/GPU, Radix Cache OFF by default
+#     via DISABLE_RADIX_CACHE=1 to match official SETA YAML, Overlap Schedule + Custom NVLink AllReduce ON)
 #   - Uses MILES_RAY_GPU_ROLE_LABEL=miles_role to bind trainer/sampler nodes deterministically.
 #
 # Usage (run on Ray head node, e.g. node171):

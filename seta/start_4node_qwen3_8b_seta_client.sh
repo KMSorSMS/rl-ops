@@ -5,13 +5,15 @@ set -euo pipefail
 #
 # Supports TWO audited reproduction recipes selectable via MODE:
 #   - MODE=nothink (default — Route 1: Strict CAMEL-AI SETA Paper Table 9 / AReaL non-thinking):
-#       renderer=qwen3_disable_thinking, enable_thinking=false, max_tokens=4096,
-#       VF_CONFIG=28k/30t (28672 ctx, 30 turns), LR=1.7e-5 (warmup=22 steps matching
-#       official warmup_steps_proportion=0.001 over 40 epochs x 570 steps/epoch),
+#       renderer=qwen3_disable_thinking, enable_thinking=false,
+#       max_tokens=10240 (matching official workflow.py:105 gconfig.max_new_tokens override),
+#       VF_CONFIG=28k/30t (28672 ctx, 30 turns, VF_SUMMARIZE_THRESHOLD=0 -> no proactive summary),
+#       LR=1.7e-5 (warmup=5 steps matching official run_train.sh -> config_train_remote_seta_v2.yaml
+#       warmup_steps_proportion=0.001 over 10 epochs x 570 steps/epoch),
 #       WD=0.017, beta1=0.9, beta2=0.999, eps=1e-8, grad_clip=1.0,
 #       clip=[0.6, 1.4], mis_token_high=5.0, kl=0.0,
-#       remove_constant_reward_groups=True, dynamic_sampling_refill=True (8 mixed groups/step),
-#       drop_failed_trajectories=True, turn_discount=0.9, adv_norm=batch,
+#       remove_constant_reward_groups=True, dynamic_sampling_refill=True (pool=6, 8 mixed/step),
+#       drop_failed_trajectories=True, turn_discount=0.9, adv_norm=batch (raw reward -> discount -> batch z-score),
 #       normalize_loss_by_active_tokens=True.
 #   - MODE=think (Route 2: Miles + Terminus-2 thinking recipe):
 #       renderer=qwen3, enable_thinking=true, max_tokens=16384,
@@ -29,8 +31,10 @@ case "${MODE}" in
     DEFAULT_VF_CONFIG_NAME="alidev1-qwen3-8b-seta-full-28k-30t.json"
     DEFAULT_RENDERER="qwen3_disable_thinking"
     DEFAULT_CHAT_KWARGS='{"enable_thinking":false}'
-    DEFAULT_MAX_TOKENS="4096"
+    DEFAULT_MAX_TOKENS="10240"
     DEFAULT_LR="1.7e-5"
+    # Official run_train.sh -> config_train_remote_seta_v2.yaml: 10 epochs x 570 steps x 0.001 = 5 steps
+    DEFAULT_LR_WARMUP_STEPS="5"
     DEFAULT_LOSS_FN_CONFIG='{"clip_low_threshold":0.6,"clip_high_threshold":1.4}'
     ;;
   think)
@@ -40,6 +44,7 @@ case "${MODE}" in
     DEFAULT_CHAT_KWARGS='{"enable_thinking":true}'
     DEFAULT_MAX_TOKENS="16384"
     DEFAULT_LR="2e-6"
+    DEFAULT_LR_WARMUP_STEPS="3"
     DEFAULT_LOSS_FN_CONFIG='{"clip_low_threshold":0.8,"clip_high_threshold":1.28}'
     ;;
   *)
@@ -64,9 +69,7 @@ export TRANSFORMERS_OFFLINE=1
 RENDERER_NAME="${RENDERER_NAME:-${DEFAULT_RENDERER}}"
 CHAT_TEMPLATE_KWARGS="${CHAT_TEMPLATE_KWARGS:-${DEFAULT_CHAT_KWARGS}}"
 LR="${LR:-${DEFAULT_LR}}"
-# Official SETA config_train_local_seta_v2.yaml: total_train_epochs=40, batch_size=8 (570 steps/epoch),
-# warmup_steps_proportion=0.001 -> int(0.001 * 40 * 570) = 22 warmup steps.
-LR_WARMUP_STEPS="${LR_WARMUP_STEPS:-22}"
+LR_WARMUP_STEPS="${LR_WARMUP_STEPS:-${DEFAULT_LR_WARMUP_STEPS}}"
 WEIGHT_DECAY="${WEIGHT_DECAY:-0.017}"
 ADAM_BETA1="${ADAM_BETA1:-0.9}"
 ADAM_BETA2="${ADAM_BETA2:-0.999}"
@@ -78,6 +81,7 @@ REMOVE_CONSTANT_REWARD_GROUPS="${REMOVE_CONSTANT_REWARD_GROUPS:-True}"
 DYNAMIC_SAMPLING_REFILL="${DYNAMIC_SAMPLING_REFILL:-True}"
 DYNAMIC_SAMPLING_MAX_GROUPS_MULTIPLIER="${DYNAMIC_SAMPLING_MAX_GROUPS_MULTIPLIER:-6}"
 DYNAMIC_SAMPLING_MAX_INFLIGHT_GROUPS="${DYNAMIC_SAMPLING_MAX_INFLIGHT_GROUPS:-6}"
+DYNAMIC_SAMPLING_MAX_STRAGGLER_REWINDS="${DYNAMIC_SAMPLING_MAX_STRAGGLER_REWINDS:-1}"
 DROP_FAILED_TRAJECTORIES="${DROP_FAILED_TRAJECTORIES:-True}"
 TURN_DISCOUNT="${TURN_DISCOUNT:-0.9}"
 ADV_NORM="${ADV_NORM:-batch}"
@@ -90,6 +94,8 @@ GROUP_SIZE="${GROUP_SIZE:-16}"
 MAX_CONCURRENT_ROLLOUTS="${MAX_CONCURRENT_ROLLOUTS:-64}"
 SAVE_EVERY="${SAVE_EVERY:-10}"
 SEED="${SEED:-42}"
+DETERMINISTIC="${DETERMINISTIC:-False}"
+BEHAVIOR_IF_LOG_DIR_EXISTS="${BEHAVIOR_IF_LOG_DIR_EXISTS:-resume}"
 
 RUN_DIR="${RUNS_DIR}/${EXP_NAME}"
 mkdir -p "${RUN_DIR}/logs"
@@ -144,7 +150,7 @@ echo "  VF_CONFIG  : ${VF_CONFIG}"
 echo "  AENV_BIN   : ${AENV_BIN} ($(${AENV_BIN} --version 2>/dev/null || echo unknown))"
 echo "  OPTIM      : LR=${LR} (warmup=${LR_WARMUP_STEPS} steps), WD=${WEIGHT_DECAY}, beta1=${ADAM_BETA1}, beta2=${ADAM_BETA2}, eps=${ADAM_EPS}, grad_clip=${GRAD_CLIP_NORM}"
 echo "  PPO/IS     : loss_fn=ppo, loss_fn_config=${LOSS_FN_CONFIG}, mis_token_high=${MIS_TOKEN_HIGH}, KL=0.0, LORA_RANK=0 (Full-FT)"
-echo "  GUARDRAILS : filter_uniform=${REMOVE_CONSTANT_REWARD_GROUPS}, dynamic_refill=${DYNAMIC_SAMPLING_REFILL} (pool=${DYNAMIC_SAMPLING_MAX_INFLIGHT_GROUPS}, max=${DYNAMIC_SAMPLING_MAX_GROUPS_MULTIPLIER}x), drop_failed=${DROP_FAILED_TRAJECTORIES}, turn_discount=${TURN_DISCOUNT}, adv_norm=${ADV_NORM}, token_mean_loss=${NORMALIZE_LOSS_BY_ACTIVE_TOKENS}"
+echo "  GUARDRAILS : filter_uniform=${REMOVE_CONSTANT_REWARD_GROUPS}, dynamic_refill=${DYNAMIC_SAMPLING_REFILL} (pool=${DYNAMIC_SAMPLING_MAX_INFLIGHT_GROUPS}, max=${DYNAMIC_SAMPLING_MAX_GROUPS_MULTIPLIER}x, max_rewinds=${DYNAMIC_SAMPLING_MAX_STRAGGLER_REWINDS}), drop_failed=${DROP_FAILED_TRAJECTORIES}, turn_discount=${TURN_DISCOUNT}, adv_norm=${ADV_NORM}, token_mean_loss=${NORMALIZE_LOSS_BY_ACTIVE_TOKENS}"
 echo "  BATCH      : ${GROUPS_PER_BATCH} groups x ${GROUP_SIZE} = $((GROUPS_PER_BATCH * GROUP_SIZE)) episodes/step (max_concurrent=${MAX_CONCURRENT_ROLLOUTS})"
 echo "  RUN_DIR    : ${RUN_DIR}"
 
@@ -174,6 +180,7 @@ exec /usr/local/bin/py-tinker -u -m tinker_cookbook.recipes.verifiers_rl.train \
   dynamic_sampling_refill="${DYNAMIC_SAMPLING_REFILL}" \
   dynamic_sampling_max_groups_multiplier="${DYNAMIC_SAMPLING_MAX_GROUPS_MULTIPLIER}" \
   dynamic_sampling_max_inflight_groups="${DYNAMIC_SAMPLING_MAX_INFLIGHT_GROUPS}" \
+  dynamic_sampling_max_straggler_rewinds="${DYNAMIC_SAMPLING_MAX_STRAGGLER_REWINDS}" \
   drop_failed_trajectories="${DROP_FAILED_TRAJECTORIES}" \
   turn_discount="${TURN_DISCOUNT}" \
   adv_norm="${ADV_NORM}" \
@@ -189,7 +196,7 @@ exec /usr/local/bin/py-tinker -u -m tinker_cookbook.recipes.verifiers_rl.train \
   eval_every=0 \
   save_every="${SAVE_EVERY}" \
   seed="${SEED}" \
-  deterministic=True \
+  deterministic="${DETERMINISTIC}" \
   save_run_fingerprint=True \
-  behavior_if_log_dir_exists=resume \
+  behavior_if_log_dir_exists="${BEHAVIOR_IF_LOG_DIR_EXISTS}" \
   log_path="${RUN_DIR}"
