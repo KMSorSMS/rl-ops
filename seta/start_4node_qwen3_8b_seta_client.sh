@@ -77,6 +77,7 @@ MIS_TOKEN_HIGH="${MIS_TOKEN_HIGH:-5.0}"
 REMOVE_CONSTANT_REWARD_GROUPS="${REMOVE_CONSTANT_REWARD_GROUPS:-True}"
 DYNAMIC_SAMPLING_REFILL="${DYNAMIC_SAMPLING_REFILL:-True}"
 DYNAMIC_SAMPLING_MAX_GROUPS_MULTIPLIER="${DYNAMIC_SAMPLING_MAX_GROUPS_MULTIPLIER:-6}"
+DYNAMIC_SAMPLING_MAX_INFLIGHT_GROUPS="${DYNAMIC_SAMPLING_MAX_INFLIGHT_GROUPS:-6}"
 DROP_FAILED_TRAJECTORIES="${DROP_FAILED_TRAJECTORIES:-True}"
 TURN_DISCOUNT="${TURN_DISCOUNT:-0.9}"
 ADV_NORM="${ADV_NORM:-batch}"
@@ -86,7 +87,7 @@ NUM_EPOCHS="${NUM_EPOCHS:-6}"
 MAX_TOKENS="${MAX_TOKENS:-${DEFAULT_MAX_TOKENS}}"
 GROUPS_PER_BATCH="${GROUPS_PER_BATCH:-8}"
 GROUP_SIZE="${GROUP_SIZE:-16}"
-MAX_CONCURRENT_ROLLOUTS="${MAX_CONCURRENT_ROLLOUTS:-32}"
+MAX_CONCURRENT_ROLLOUTS="${MAX_CONCURRENT_ROLLOUTS:-64}"
 SAVE_EVERY="${SAVE_EVERY:-10}"
 SEED="${SEED:-42}"
 
@@ -143,7 +144,7 @@ echo "  VF_CONFIG  : ${VF_CONFIG}"
 echo "  AENV_BIN   : ${AENV_BIN} ($(${AENV_BIN} --version 2>/dev/null || echo unknown))"
 echo "  OPTIM      : LR=${LR} (warmup=${LR_WARMUP_STEPS} steps), WD=${WEIGHT_DECAY}, beta1=${ADAM_BETA1}, beta2=${ADAM_BETA2}, eps=${ADAM_EPS}, grad_clip=${GRAD_CLIP_NORM}"
 echo "  PPO/IS     : loss_fn=ppo, loss_fn_config=${LOSS_FN_CONFIG}, mis_token_high=${MIS_TOKEN_HIGH}, KL=0.0, LORA_RANK=0 (Full-FT)"
-echo "  GUARDRAILS : filter_uniform=${REMOVE_CONSTANT_REWARD_GROUPS}, dynamic_refill=${DYNAMIC_SAMPLING_REFILL} (max=${DYNAMIC_SAMPLING_MAX_GROUPS_MULTIPLIER}x), drop_failed=${DROP_FAILED_TRAJECTORIES}, turn_discount=${TURN_DISCOUNT}, adv_norm=${ADV_NORM}, token_mean_loss=${NORMALIZE_LOSS_BY_ACTIVE_TOKENS}"
+echo "  GUARDRAILS : filter_uniform=${REMOVE_CONSTANT_REWARD_GROUPS}, dynamic_refill=${DYNAMIC_SAMPLING_REFILL} (pool=${DYNAMIC_SAMPLING_MAX_INFLIGHT_GROUPS}, max=${DYNAMIC_SAMPLING_MAX_GROUPS_MULTIPLIER}x), drop_failed=${DROP_FAILED_TRAJECTORIES}, turn_discount=${TURN_DISCOUNT}, adv_norm=${ADV_NORM}, token_mean_loss=${NORMALIZE_LOSS_BY_ACTIVE_TOKENS}"
 echo "  BATCH      : ${GROUPS_PER_BATCH} groups x ${GROUP_SIZE} = $((GROUPS_PER_BATCH * GROUP_SIZE)) episodes/step (max_concurrent=${MAX_CONCURRENT_ROLLOUTS})"
 echo "  RUN_DIR    : ${RUN_DIR}"
 
@@ -172,6 +173,7 @@ exec /usr/local/bin/py-tinker -u -m tinker_cookbook.recipes.verifiers_rl.train \
   remove_constant_reward_groups="${REMOVE_CONSTANT_REWARD_GROUPS}" \
   dynamic_sampling_refill="${DYNAMIC_SAMPLING_REFILL}" \
   dynamic_sampling_max_groups_multiplier="${DYNAMIC_SAMPLING_MAX_GROUPS_MULTIPLIER}" \
+  dynamic_sampling_max_inflight_groups="${DYNAMIC_SAMPLING_MAX_INFLIGHT_GROUPS}" \
   drop_failed_trajectories="${DROP_FAILED_TRAJECTORIES}" \
   turn_discount="${TURN_DISCOUNT}" \
   adv_norm="${ADV_NORM}" \
