@@ -67,7 +67,7 @@ Directly reproduces CAMEL-AI SETA (`arXiv:2607.10891`, `camel-ai/Qwen3-8B-SETA-E
 
 Supports two audited recipes via `MODE`:
 - **Route 1 (`MODE=nothink`, default — Strict SETA Paper Table 9 / AReaL non-thinking)**:
-  `enable_thinking=false`, `max_tokens=10240`, `28k ctx / 30 turns` (`VF_SUMMARIZE_THRESHOLD=0`, no proactive summarization), `LR=1.7e-5` (5-step warmup matching `run_train.sh` -> `config_train_remote_seta_v2.yaml`), `clip=[0.6, 1.4]`, `mis_token_high=5.0`, `filter_uniform=True`, `dynamic_sampling_refill=True` (pool=6, 64 sandboxes), `drop_failed=True`, `turn_discount=0.9`, `adv_baseline=batch_token_mean` + `adv_std_norm=batch` (raw causal return -> turn discount -> batch z-score), `normalize_loss_by_active_tokens=True`.
+  `enable_thinking=false`, `max_tokens=10240`, `28k ctx / 30 turns` (`VF_SUMMARIZE_THRESHOLD=0`, no proactive summarization), `LR=1.7e-5` (5-step warmup matching `run_train.sh` -> `config_train_remote_seta_v2.yaml`), `clip=[0.6, 1.4]`, `mis_token_high=5.0`, `filter_uniform=True`, `dynamic_sampling_refill=True` (pool=12, 64 sandboxes), `drop_failed=True`, `turn_discount=0.9`, `adv_baseline=batch_token_mean` + `adv_std_norm=batch` (raw causal return -> turn discount -> batch z-score), `normalize_loss_by_active_tokens=True`.
 - **Route 2 (`MODE=think` — Miles + Terminus-2 thinking)**:
   `enable_thinking=true`, `max_tokens=16384`, `36k ctx / 32 turns`, `LR=2e-6` (3-step warmup), `clip=[0.8, 1.28]`, `mis_token_high=5.0`, plus the same guardrails (`filter_uniform`, `drop_failed`, `turn_discount=0.9`, `adv_baseline=batch_token_mean`, `adv_std_norm=batch`, `normalize_loss_by_active_tokens=True`).
 
