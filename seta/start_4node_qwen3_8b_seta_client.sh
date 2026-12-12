@@ -3,23 +3,53 @@ set -euo pipefail
 
 # Official-aligned Qwen3-8B Full-FT SETA-Env RL Client (runs on yzwliam-rl-cpu).
 #
-# Reproduces CAMEL-AI SETA (arXiv:2607.10891, Table 9) Qwen3-8B-SETA-Env-RL on full 4,561-task SETA-Env:
-#   - Full-FT (lora_rank=0) on Qwen/Qwen3-8B (native 40,960 context)
-#   - Dataset: full audited SETA-Env (SETA_Synth + SETA_Evolve, 4,561 CPU tasks)
-#   - Batch: 8 groups x 16 trials = 128 episodes/step (true within-group GRPO centering)
-#   - Optimizer (Table 9): LR=1.7e-5, WD=0.017, beta1=0.9, beta2=0.999, eps=1e-8, grad_clip=1.0
-#   - PPO Clip & IS Cap (Table 9): eps_clip=0.4 ([0.6, 1.4]), mis_token_high=5.0, kl_penalty_coef=0.0
-#   - Rollout caps: max_turns=32, episode_timeout=1800s, max_concurrent=32, max_tokens=16384, Terminus-2 36864 ctx (summarize 28000)
-#   - Checkpoints every 10 steps (save_every=10) for Terminal-Bench 2.0 comparison vs Base Qwen3-8B
+# Supports TWO audited reproduction recipes selectable via MODE:
+#   - MODE=nothink (default — Route 1: Strict CAMEL-AI SETA Paper Table 9 / AReaL non-thinking):
+#       renderer=qwen3_disable_thinking, enable_thinking=false, max_tokens=4096,
+#       VF_CONFIG=28k/30t (28672 ctx, 30 turns), LR=1.7e-5 (3-step warmup), WD=0.017,
+#       clip=[0.6, 1.4], mis_token_high=5.0, kl=0.0,
+#       remove_constant_reward_groups=True, drop_failed_trajectories=True,
+#       turn_discount=0.9, adv_norm=batch, normalize_loss_by_active_tokens=True.
+#   - MODE=think (Route 2: Miles + Terminus-2 thinking recipe):
+#       renderer=qwen3, enable_thinking=true, max_tokens=16384,
+#       VF_CONFIG=36k/32t (36864 ctx, 32 turns), LR=2e-6 (3-step warmup), WD=0.017,
+#       clip=[0.8, 1.28], mis_token_high=5.0, kl=0.0, plus all C1/C2/C3 guardrails above.
 #
 # Usage (on yzwliam-rl-cpu co-located with Ray head node):
-#   bash start_4node_qwen3_8b_seta_client.sh [EXP_NAME]
+#   MODE=nothink bash start_4node_qwen3_8b_seta_client.sh [EXP_NAME]
+#   MODE=think   bash start_4node_qwen3_8b_seta_client.sh [EXP_NAME]
 
-EXP_NAME="${1:-exp-qwen3-8b-fullft-seta-4node-02}"
+MODE="${MODE:-nothink}"
+case "${MODE}" in
+  nothink)
+    DEFAULT_EXP_NAME="exp-qwen3-8b-fullft-seta-nothink-01"
+    DEFAULT_VF_CONFIG_NAME="alidev1-qwen3-8b-seta-full-28k-30t.json"
+    DEFAULT_RENDERER="qwen3_disable_thinking"
+    DEFAULT_CHAT_KWARGS='{"enable_thinking":false}'
+    DEFAULT_MAX_TOKENS="4096"
+    DEFAULT_LR="1.7e-5"
+    DEFAULT_LOSS_FN_CONFIG='{"clip_low_threshold":0.6,"clip_high_threshold":1.4}'
+    ;;
+  think)
+    DEFAULT_EXP_NAME="exp-qwen3-8b-fullft-seta-think-01"
+    DEFAULT_VF_CONFIG_NAME="alidev1-qwen3-8b-seta-full-36k-32t.json"
+    DEFAULT_RENDERER="qwen3"
+    DEFAULT_CHAT_KWARGS='{"enable_thinking":true}'
+    DEFAULT_MAX_TOKENS="16384"
+    DEFAULT_LR="2e-6"
+    DEFAULT_LOSS_FN_CONFIG='{"clip_low_threshold":0.8,"clip_high_threshold":1.28}'
+    ;;
+  *)
+    echo "ERROR: Invalid MODE='${MODE}'. Expected 'nothink' or 'think'." >&2
+    exit 1
+    ;;
+esac
+
+EXP_NAME="${1:-${DEFAULT_EXP_NAME}}"
 RL_ROOT="${RL_ROOT:-/mnt/devpod-home/yzwliam/rl-prj}"
 RUNS_DIR="${RUNS_DIR:-${RL_ROOT}/runs}"
 SEC="/mnt/devpod-home/yzwliam/.secrets-sap3"
-VF_CONFIG="${VF_CONFIG:-${RL_ROOT}/seta-tasks/alidev1-qwen3-8b-seta-full-36k-32t.json}"
+VF_CONFIG="${VF_CONFIG:-${RL_ROOT}/seta-tasks/${DEFAULT_VF_CONFIG_NAME}}"
 AENV_BIN="${AENV_BIN:-${RL_ROOT}/tools/agentenv/aenv}"
 
 export TINKER_BASE_URL="${TINKER_BASE_URL:-http://127.0.0.1:26917}"
@@ -28,17 +58,25 @@ export E2B_API_KEY="$(cat "${SEC}/aenv-key")"
 export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
 
-LR="${LR:-1.7e-5}"
+RENDERER_NAME="${RENDERER_NAME:-${DEFAULT_RENDERER}}"
+CHAT_TEMPLATE_KWARGS="${CHAT_TEMPLATE_KWARGS:-${DEFAULT_CHAT_KWARGS}}"
+LR="${LR:-${DEFAULT_LR}}"
+LR_WARMUP_STEPS="${LR_WARMUP_STEPS:-3}"
 WEIGHT_DECAY="${WEIGHT_DECAY:-0.017}"
 ADAM_BETA1="${ADAM_BETA1:-0.9}"
 ADAM_BETA2="${ADAM_BETA2:-0.999}"
 ADAM_EPS="${ADAM_EPS:-1e-8}"
 GRAD_CLIP_NORM="${GRAD_CLIP_NORM:-1.0}"
-LOSS_FN_CONFIG="${LOSS_FN_CONFIG:-{\"clip_low_threshold\":0.6,\"clip_high_threshold\":1.4}}"
+LOSS_FN_CONFIG="${LOSS_FN_CONFIG:-${DEFAULT_LOSS_FN_CONFIG}}"
 MIS_TOKEN_HIGH="${MIS_TOKEN_HIGH:-5.0}"
+REMOVE_CONSTANT_REWARD_GROUPS="${REMOVE_CONSTANT_REWARD_GROUPS:-True}"
+DROP_FAILED_TRAJECTORIES="${DROP_FAILED_TRAJECTORIES:-True}"
+TURN_DISCOUNT="${TURN_DISCOUNT:-0.9}"
+ADV_NORM="${ADV_NORM:-batch}"
+NORMALIZE_LOSS_BY_ACTIVE_TOKENS="${NORMALIZE_LOSS_BY_ACTIVE_TOKENS:-True}"
 MAX_STEPS="${MAX_STEPS:-300}"
 NUM_EPOCHS="${NUM_EPOCHS:-2}"
-MAX_TOKENS="${MAX_TOKENS:-16384}"
+MAX_TOKENS="${MAX_TOKENS:-${DEFAULT_MAX_TOKENS}}"
 GROUPS_PER_BATCH="${GROUPS_PER_BATCH:-8}"
 GROUP_SIZE="${GROUP_SIZE:-16}"
 MAX_CONCURRENT_ROLLOUTS="${MAX_CONCURRENT_ROLLOUTS:-32}"
@@ -54,7 +92,7 @@ if [ ! -x "${AENV_BIN}" ]; then
   exit 1
 fi
 if [ ! -f "${VF_CONFIG}" ]; then
-  echo "ERROR: Audited SETA 36k config not found at ${VF_CONFIG}. Run prepare_seta_env.py first." >&2
+  echo "ERROR: Audited SETA config not found at ${VF_CONFIG}. Run prepare_seta_env.py first." >&2
   exit 1
 fi
 
@@ -91,12 +129,14 @@ assert t.get('training_mode') == 'full_ft', f'Expected full_ft server, got {t.ge
 assert t.get('base_model') == 'Qwen/Qwen3-8B', f'Expected Qwen/Qwen3-8B server, got {t.get(\"base_model\")}'
 "
 
-echo "=== Starting 4-Node Qwen3-8B Full-FT SETA-Env RL Client ==="
+echo "=== Starting 4-Node Qwen3-8B Full-FT SETA-Env RL Client (MODE=${MODE}) ==="
 echo "  EXP_NAME   : ${EXP_NAME}"
+echo "  TEMPLATE   : renderer=${RENDERER_NAME}, chat_template_kwargs=${CHAT_TEMPLATE_KWARGS}, max_tokens=${MAX_TOKENS}"
 echo "  VF_CONFIG  : ${VF_CONFIG}"
 echo "  AENV_BIN   : ${AENV_BIN} ($(${AENV_BIN} --version 2>/dev/null || echo unknown))"
-echo "  OPTIM      : LR=${LR}, WD=${WEIGHT_DECAY}, beta1=${ADAM_BETA1}, beta2=${ADAM_BETA2}, eps=${ADAM_EPS}, grad_clip=${GRAD_CLIP_NORM}"
+echo "  OPTIM      : LR=${LR} (warmup=${LR_WARMUP_STEPS} steps), WD=${WEIGHT_DECAY}, beta1=${ADAM_BETA1}, beta2=${ADAM_BETA2}, eps=${ADAM_EPS}, grad_clip=${GRAD_CLIP_NORM}"
 echo "  PPO/IS     : loss_fn=ppo, loss_fn_config=${LOSS_FN_CONFIG}, mis_token_high=${MIS_TOKEN_HIGH}, KL=0.0, LORA_RANK=0 (Full-FT)"
+echo "  GUARDRAILS : filter_uniform=${REMOVE_CONSTANT_REWARD_GROUPS}, drop_failed=${DROP_FAILED_TRAJECTORIES}, turn_discount=${TURN_DISCOUNT}, adv_norm=${ADV_NORM}, token_mean_loss=${NORMALIZE_LOSS_BY_ACTIVE_TOKENS}"
 echo "  BATCH      : ${GROUPS_PER_BATCH} groups x ${GROUP_SIZE} = $((GROUPS_PER_BATCH * GROUP_SIZE)) episodes/step (max_concurrent=${MAX_CONCURRENT_ROLLOUTS})"
 echo "  RUN_DIR    : ${RUN_DIR}"
 
@@ -105,8 +145,8 @@ cd "${RL_ROOT}/tinker-cookbook"
 exec /usr/local/bin/py-tinker -u -m tinker_cookbook.recipes.verifiers_rl.train \
   model_name=Qwen/Qwen3-8B \
   tokenizer_path=/models/Qwen3-8B \
-  renderer_name=qwen3 \
-  chat_template_kwargs='{"enable_thinking":true}' \
+  renderer_name="${RENDERER_NAME}" \
+  chat_template_kwargs="${CHAT_TEMPLATE_KWARGS}" \
   temperature=1.0 \
   max_tokens="${MAX_TOKENS}" \
   vf_env_id=verifiers-agentenv \
@@ -122,8 +162,14 @@ exec /usr/local/bin/py-tinker -u -m tinker_cookbook.recipes.verifiers_rl.train \
   loss_fn_config="${LOSS_FN_CONFIG}" \
   mis_token_high="${MIS_TOKEN_HIGH}" \
   kl_penalty_coef=0.0 \
+  remove_constant_reward_groups="${REMOVE_CONSTANT_REWARD_GROUPS}" \
+  drop_failed_trajectories="${DROP_FAILED_TRAJECTORIES}" \
+  turn_discount="${TURN_DISCOUNT}" \
+  adv_norm="${ADV_NORM}" \
+  normalize_loss_by_active_tokens="${NORMALIZE_LOSS_BY_ACTIVE_TOKENS}" \
   grad_clip_norm="${GRAD_CLIP_NORM}" \
   learning_rate="${LR}" \
+  lr_warmup_steps="${LR_WARMUP_STEPS}" \
   weight_decay="${WEIGHT_DECAY}" \
   adam_beta1="${ADAM_BETA1}" \
   adam_beta2="${ADAM_BETA2}" \

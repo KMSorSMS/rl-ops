@@ -63,12 +63,22 @@ bash "$RL_ROOT/rl-ops/seta/start_4node_seta_client.sh" exp-qwen38-27b-fullft-set
 Directly reproduces CAMEL-AI SETA (`arXiv:2607.10891`, `camel-ai/Qwen3-8B-SETA-Env-RL`, Terminal-Bench 2.0 `3.1% -> 12.0%`):
 
 ### 1. Train Qwen3-8B Full-FT on 4×8 H20 (`save_every=10`)
-```bash
-# GPU head node (node171): Actor DP=4 (TP2xPP1xCP2), Rollout 8xTP2 SGLang (40k ctx)
-bash "$RL_ROOT/rl-ops/seta/start_4node_qwen3_8b_seta_server.sh" exp-qwen3-8b-fullft-seta-4node-01
 
-# CPU pod (yzwliam-rl-cpu):
-bash "$RL_ROOT/rl-ops/seta/start_4node_qwen3_8b_seta_client.sh" exp-qwen3-8b-fullft-seta-4node-01
+Supports two audited recipes via `MODE`:
+- **Route 1 (`MODE=nothink`, default — Strict SETA Paper Table 9 / AReaL non-thinking)**:
+  `enable_thinking=false`, `max_tokens=4096`, `28k ctx / 30 turns`, `LR=1.7e-5` (3-step warmup), `clip=[0.6, 1.4]`, `mis_token_high=5.0`, `filter_uniform=True`, `drop_failed=True`, `turn_discount=0.9`, `adv_norm=batch`, `normalize_loss_by_active_tokens=True`.
+- **Route 2 (`MODE=think` — Miles + Terminus-2 thinking)**:
+  `enable_thinking=true`, `max_tokens=16384`, `36k ctx / 32 turns`, `LR=2e-6` (3-step warmup), `clip=[0.8, 1.28]`, `mis_token_high=5.0`, plus the same guardrails (`filter_uniform`, `drop_failed`, `turn_discount=0.9`, `adv_norm=batch`, `normalize_loss_by_active_tokens=True`).
+
+```bash
+# GPU head node (node171): Actor DP=4 (TP2xPP1xCP2), Rollout 8xTP2 SGLang (40k ctx, disable_radix_cache=1)
+bash "$RL_ROOT/rl-ops/seta/start_4node_qwen3_8b_seta_server.sh" exp-qwen3-8b-fullft-seta-nothink-01
+
+# CPU pod (yzwliam-rl-cpu) — Route 1 (Paper Table 9 non-thinking, faster):
+MODE=nothink bash "$RL_ROOT/rl-ops/seta/start_4node_qwen3_8b_seta_client.sh" exp-qwen3-8b-fullft-seta-nothink-01
+
+# CPU pod (yzwliam-rl-cpu) — Route 2 (Thinking mode):
+MODE=think bash "$RL_ROOT/rl-ops/seta/start_4node_qwen3_8b_seta_client.sh" exp-qwen3-8b-fullft-seta-think-01
 ```
 
 ### 2. Export Full-FT Megatron Checkpoint → HuggingFace Safetensors (100% CPU, zero GPU contention)

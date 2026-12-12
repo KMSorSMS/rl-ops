@@ -29,6 +29,7 @@ SGLANG_CTX_LEN="${SGLANG_CTX_LEN:-40960}"
 SGLANG_MAX_TOTAL_TOKENS="${SGLANG_MAX_TOTAL_TOKENS:-262144}"
 EXPECTED_GPUS="${EXPECTED_GPUS:-32}"
 TINKER_DETERMINISTIC="${TINKER_DETERMINISTIC:-0}"
+DISABLE_RADIX_CACHE="${DISABLE_RADIX_CACHE:-1}"
 
 RUN_DIR="${RUNS_DIR}/${EXP_NAME}"
 CKPT_ROOT="${CKPT_ROOT:-/models/.ckpts-${EXP_NAME}}"
@@ -118,7 +119,7 @@ echo "=== Starting 4-Node (32xH20) Qwen3-8B Full-FT Tinker Server (40k ctx) ==="
 echo "  EXP_NAME  : ${EXP_NAME}"
 echo "  MODEL     : ${MODEL_PATH} (${BASE_MODEL}, type=${MODEL_TYPE})"
 echo "  TOPOLOGY  : Actor=2x8 H20 (TP2 x PP1 x CP2 = DP4, max_tokens_per_gpu=${MAX_TOKENS_PER_GPU} -> 40960)"
-echo "              Rollout=2x8 H20 (8 x TP2 SGLang engines, ctx=${SGLANG_CTX_LEN}, deterministic=${TINKER_DETERMINISTIC}, balanced router)"
+echo "              Rollout=2x8 H20 (8 x TP2 SGLang engines, ctx=${SGLANG_CTX_LEN}, deterministic=${TINKER_DETERMINISTIC}, disable_radix_cache=${DISABLE_RADIX_CACHE}, balanced router)"
 echo "  OPTIM     : LR=${LR}, WD=${WEIGHT_DECAY}, beta1=${ADAM_BETA1}, beta2=${ADAM_BETA2}, eps=${ADAM_EPS}, PORT=${PORT}"
 echo "  CKPT_ROOT : ${CKPT_ROOT}"
 echo "  LOG_FILE  : ${LOG_FILE}"
@@ -131,6 +132,11 @@ if [ "${TINKER_DETERMINISTIC}" = "1" ]; then
   det_args=(--tinker-deterministic)
 fi
 
+radix_args=()
+if [ "${DISABLE_RADIX_CACHE}" = "1" ]; then
+  radix_args=(--sglang-disable-radix-cache)
+fi
+
 nohup python -u "${RL_ROOT}/miles/serve_tinker.py" \
   "${model_args[@]}" \
   --tinker-training-mode full_ft \
@@ -139,6 +145,7 @@ nohup python -u "${RL_ROOT}/miles/serve_tinker.py" \
   --tinker-server-port "${PORT}" \
   --tinker-checkpoint-root "${CKPT_ROOT}" \
   "${det_args[@]}" \
+  "${radix_args[@]}" \
   --multi-lora-n-adapters 0 \
   --hf-checkpoint "${MODEL_PATH}" \
   --megatron-to-hf-mode raw \
