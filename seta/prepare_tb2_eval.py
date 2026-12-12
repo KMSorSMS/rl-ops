@@ -157,7 +157,7 @@ import_path = "verifiers_agentenv.runtime.AgentENVBackend"
 api_url = {_toml_value(api_url)}
 aenv = {_toml_value(aenv_path)}
 terminal_only = true
-ubuntu_apt_mirror = "http://mirrors.tuna.tsinghua.edu.cn/ubuntu"
+ubuntu_apt_mirror = "http://mirrors.aliyun.com/ubuntu"
 ubuntu_image = "public.ecr.aws/docker/library/ubuntu@sha256:9a04f13b3f80ef056361e30868593b1cfd2279fe19e4081cb93a90bf56819d6a"
 sandbox_timeout = 1800
 stream_idle_timeout = 150
@@ -165,7 +165,7 @@ max_sandbox_lifetime = 7200
 lease_warn_interval = 1800
 
 [env.agent.runtime.env]
-APT_MIRROR_ROOT = "http://mirrors.tuna.tsinghua.edu.cn"
+APT_MIRROR_ROOT = "http://mirrors.aliyun.com"
 PIP_EXTRA_INDEX_URL = "https://mirrors.aliyun.com/pypi/simple"
 PIP_INDEX_URL = "https://mirrors.aliyun.com/pypi/simple"
 UV_DEFAULT_INDEX = "https://mirrors.aliyun.com/pypi/simple"

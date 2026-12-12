@@ -5,7 +5,6 @@
 rlops_launch_miles_tinker_server() {
   local exp_name="$1"
   local run_dir="${RUNS_DIR}/${exp_name}"
-  local ckpt_root="${CKPT_ROOT:-/models/.ckpts-${exp_name}}"
   local log_file="${run_dir}/logs/trainer_server.log"
 
   local port="${PORT:-26917}"
@@ -13,6 +12,14 @@ rlops_launch_miles_tinker_server() {
   local num_gpus_per_node="${NUM_GPUS_PER_NODE:-8}"
   local actor_num_nodes="${ACTOR_NUM_NODES:-2}"
   local actor_num_gpus_per_node="${ACTOR_NUM_GPUS_PER_NODE:-8}"
+  # Multi-node Megatron torch_dist saves/loads and Miles commit_staged_checkpoint
+  # require a shared filesystem visible to all trainer ranks AND the gateway host.
+  # /models is node-local NVMe, so multi-node actors default to shared NFS.
+  local default_ckpt_root="/models/.ckpts-${exp_name}"
+  if (( actor_num_nodes > 1 )); then
+    default_ckpt_root="${RL_ROOT}/ckpts/${exp_name}"
+  fi
+  local ckpt_root="${CKPT_ROOT:-${default_ckpt_root}}"
   local rollout_num_gpus="${ROLLOUT_NUM_GPUS:-16}"
   local rollout_num_gpus_per_engine="${ROLLOUT_NUM_GPUS_PER_ENGINE:-2}"
   local actor_tp="${ACTOR_TP:-2}"

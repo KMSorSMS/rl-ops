@@ -111,10 +111,10 @@ def build_vf_env_config(
                 "api_url": api_url,
                 "aenv": aenv_path,
                 "terminal_only": True,
-                "ubuntu_apt_mirror": "http://mirrors.tuna.tsinghua.edu.cn/ubuntu",
+                "ubuntu_apt_mirror": "http://mirrors.aliyun.com/ubuntu",
                 "ubuntu_image": "public.ecr.aws/docker/library/ubuntu@sha256:9a04f13b3f80ef056361e30868593b1cfd2279fe19e4081cb93a90bf56819d6a",
                 "env": {
-                    "APT_MIRROR_ROOT": "http://mirrors.tuna.tsinghua.edu.cn",
+                    "APT_MIRROR_ROOT": "http://mirrors.aliyun.com",
                     "PIP_EXTRA_INDEX_URL": "https://mirrors.aliyun.com/pypi/simple",
                     "PIP_INDEX_URL": "https://mirrors.aliyun.com/pypi/simple",
                     "UV_DEFAULT_INDEX": "https://mirrors.aliyun.com/pypi/simple",
