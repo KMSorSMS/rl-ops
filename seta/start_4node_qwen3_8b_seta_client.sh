@@ -6,10 +6,13 @@ set -euo pipefail
 # Supports TWO audited reproduction recipes selectable via MODE:
 #   - MODE=nothink (default — Route 1: Strict CAMEL-AI SETA Paper Table 9 / AReaL non-thinking):
 #       renderer=qwen3_disable_thinking, enable_thinking=false, max_tokens=4096,
-#       VF_CONFIG=28k/30t (28672 ctx, 30 turns), LR=1.7e-5 (3-step warmup), WD=0.017,
+#       VF_CONFIG=28k/30t (28672 ctx, 30 turns), LR=1.7e-5 (warmup=22 steps matching
+#       official warmup_steps_proportion=0.001 over 40 epochs x 570 steps/epoch),
+#       WD=0.017, beta1=0.9, beta2=0.999, eps=1e-8, grad_clip=1.0,
 #       clip=[0.6, 1.4], mis_token_high=5.0, kl=0.0,
-#       remove_constant_reward_groups=True, drop_failed_trajectories=True,
-#       turn_discount=0.9, adv_norm=batch, normalize_loss_by_active_tokens=True.
+#       remove_constant_reward_groups=True, dynamic_sampling_refill=True (8 mixed groups/step),
+#       drop_failed_trajectories=True, turn_discount=0.9, adv_norm=batch,
+#       normalize_loss_by_active_tokens=True.
 #   - MODE=think (Route 2: Miles + Terminus-2 thinking recipe):
 #       renderer=qwen3, enable_thinking=true, max_tokens=16384,
 #       VF_CONFIG=36k/32t (36864 ctx, 32 turns), LR=2e-6 (3-step warmup), WD=0.017,
@@ -61,7 +64,9 @@ export TRANSFORMERS_OFFLINE=1
 RENDERER_NAME="${RENDERER_NAME:-${DEFAULT_RENDERER}}"
 CHAT_TEMPLATE_KWARGS="${CHAT_TEMPLATE_KWARGS:-${DEFAULT_CHAT_KWARGS}}"
 LR="${LR:-${DEFAULT_LR}}"
-LR_WARMUP_STEPS="${LR_WARMUP_STEPS:-3}"
+# Official SETA config_train_local_seta_v2.yaml: total_train_epochs=40, batch_size=8 (570 steps/epoch),
+# warmup_steps_proportion=0.001 -> int(0.001 * 40 * 570) = 22 warmup steps.
+LR_WARMUP_STEPS="${LR_WARMUP_STEPS:-22}"
 WEIGHT_DECAY="${WEIGHT_DECAY:-0.017}"
 ADAM_BETA1="${ADAM_BETA1:-0.9}"
 ADAM_BETA2="${ADAM_BETA2:-0.999}"
@@ -70,12 +75,14 @@ GRAD_CLIP_NORM="${GRAD_CLIP_NORM:-1.0}"
 LOSS_FN_CONFIG="${LOSS_FN_CONFIG:-${DEFAULT_LOSS_FN_CONFIG}}"
 MIS_TOKEN_HIGH="${MIS_TOKEN_HIGH:-5.0}"
 REMOVE_CONSTANT_REWARD_GROUPS="${REMOVE_CONSTANT_REWARD_GROUPS:-True}"
+DYNAMIC_SAMPLING_REFILL="${DYNAMIC_SAMPLING_REFILL:-True}"
+DYNAMIC_SAMPLING_MAX_GROUPS_MULTIPLIER="${DYNAMIC_SAMPLING_MAX_GROUPS_MULTIPLIER:-6}"
 DROP_FAILED_TRAJECTORIES="${DROP_FAILED_TRAJECTORIES:-True}"
 TURN_DISCOUNT="${TURN_DISCOUNT:-0.9}"
 ADV_NORM="${ADV_NORM:-batch}"
 NORMALIZE_LOSS_BY_ACTIVE_TOKENS="${NORMALIZE_LOSS_BY_ACTIVE_TOKENS:-True}"
 MAX_STEPS="${MAX_STEPS:-300}"
-NUM_EPOCHS="${NUM_EPOCHS:-2}"
+NUM_EPOCHS="${NUM_EPOCHS:-6}"
 MAX_TOKENS="${MAX_TOKENS:-${DEFAULT_MAX_TOKENS}}"
 GROUPS_PER_BATCH="${GROUPS_PER_BATCH:-8}"
 GROUP_SIZE="${GROUP_SIZE:-16}"
@@ -136,7 +143,7 @@ echo "  VF_CONFIG  : ${VF_CONFIG}"
 echo "  AENV_BIN   : ${AENV_BIN} ($(${AENV_BIN} --version 2>/dev/null || echo unknown))"
 echo "  OPTIM      : LR=${LR} (warmup=${LR_WARMUP_STEPS} steps), WD=${WEIGHT_DECAY}, beta1=${ADAM_BETA1}, beta2=${ADAM_BETA2}, eps=${ADAM_EPS}, grad_clip=${GRAD_CLIP_NORM}"
 echo "  PPO/IS     : loss_fn=ppo, loss_fn_config=${LOSS_FN_CONFIG}, mis_token_high=${MIS_TOKEN_HIGH}, KL=0.0, LORA_RANK=0 (Full-FT)"
-echo "  GUARDRAILS : filter_uniform=${REMOVE_CONSTANT_REWARD_GROUPS}, drop_failed=${DROP_FAILED_TRAJECTORIES}, turn_discount=${TURN_DISCOUNT}, adv_norm=${ADV_NORM}, token_mean_loss=${NORMALIZE_LOSS_BY_ACTIVE_TOKENS}"
+echo "  GUARDRAILS : filter_uniform=${REMOVE_CONSTANT_REWARD_GROUPS}, dynamic_refill=${DYNAMIC_SAMPLING_REFILL} (max=${DYNAMIC_SAMPLING_MAX_GROUPS_MULTIPLIER}x), drop_failed=${DROP_FAILED_TRAJECTORIES}, turn_discount=${TURN_DISCOUNT}, adv_norm=${ADV_NORM}, token_mean_loss=${NORMALIZE_LOSS_BY_ACTIVE_TOKENS}"
 echo "  BATCH      : ${GROUPS_PER_BATCH} groups x ${GROUP_SIZE} = $((GROUPS_PER_BATCH * GROUP_SIZE)) episodes/step (max_concurrent=${MAX_CONCURRENT_ROLLOUTS})"
 echo "  RUN_DIR    : ${RUN_DIR}"
 
@@ -163,6 +170,8 @@ exec /usr/local/bin/py-tinker -u -m tinker_cookbook.recipes.verifiers_rl.train \
   mis_token_high="${MIS_TOKEN_HIGH}" \
   kl_penalty_coef=0.0 \
   remove_constant_reward_groups="${REMOVE_CONSTANT_REWARD_GROUPS}" \
+  dynamic_sampling_refill="${DYNAMIC_SAMPLING_REFILL}" \
+  dynamic_sampling_max_groups_multiplier="${DYNAMIC_SAMPLING_MAX_GROUPS_MULTIPLIER}" \
   drop_failed_trajectories="${DROP_FAILED_TRAJECTORIES}" \
   turn_discount="${TURN_DISCOUNT}" \
   adv_norm="${ADV_NORM}" \
