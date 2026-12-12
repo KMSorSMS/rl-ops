@@ -118,6 +118,7 @@ exec "${PY_TINKER_BIN}" -u -m tinker_cookbook.recipes.verifiers_rl.train \
   max_steps="${MAX_STEPS}" \
   eval_every=0 \
   save_every="${SAVE_EVERY}" \
+  rolling_save_every="${ROLLING_SAVE_EVERY:-0}" \
   seed="${SEED}" \
   deterministic="${DETERMINISTIC}" \
   save_run_fingerprint=True \
