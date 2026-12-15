@@ -132,6 +132,17 @@ def list_available_steps(ckpt_root: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _default_ckpt_root_for_run(run_name: str) -> Path:
+    rl_root = Path(os.environ.get("RL_ROOT", "/mnt/devpod-home/yzwliam/rl-prj"))
+    nfs_root = rl_root / "ckpts" / run_name
+    if nfs_root.is_dir():
+        return nfs_root
+    local_root = Path(f"/models/.ckpts-{run_name}")
+    if local_root.is_dir():
+        return local_root
+    return nfs_root
+
+
 def resolve_checkpoint(
     *,
     ckpt_dir: Path | None,
@@ -146,7 +157,7 @@ def resolve_checkpoint(
         if ckpt_root is None:
             if not run_name:
                 raise ValueError("Provide either --ckpt-dir or --run-name (with --step).")
-            ckpt_root = Path(f"/models/.ckpts-{run_name}")
+            ckpt_root = _default_ckpt_root_for_run(run_name)
         if not ckpt_root.is_dir():
             raise FileNotFoundError(f"Checkpoint root does not exist: {ckpt_root}")
         rows = list_available_steps(ckpt_root)
@@ -459,7 +470,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.list_steps:
-        root = args.ckpt_root or (Path(f"/models/.ckpts-{args.run_name}") if args.run_name else None)
+        root = args.ckpt_root or (_default_ckpt_root_for_run(args.run_name) if args.run_name else None)
         if root is None:
             raise ValueError("--list-steps requires --run-name or --ckpt-root.")
         print(json.dumps(list_available_steps(root), indent=2))

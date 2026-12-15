@@ -68,8 +68,8 @@ case "${MODE}" in
     ray status
     ;;
   wait)
-    EXPECTED_GPUS="${HEAD_IP:-32}"
-    TIMEOUT_S="${ROLE:-180}"
+    EXPECTED_GPUS="${2:-32}"
+    TIMEOUT_S="${3:-180}"
     echo "=== Waiting for Ray cluster to report >= ${EXPECTED_GPUS} GPUs (timeout ${TIMEOUT_S}s) ==="
     START_TS="$(date +%s)"
     while true; do
