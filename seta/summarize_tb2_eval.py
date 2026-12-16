@@ -21,7 +21,8 @@ from pathlib import Path
 from typing import Any
 
 SETA_PAPER_BASE_PCT = 3.1
-SETA_PAPER_RL_PCT = 12.0
+SETA_PAPER_RL_MEAN_PCT = 10.7
+SETA_PAPER_RL_BEST_PCT = 12.0
 
 
 def _resolve_traces_path(p: Path) -> Path:
@@ -141,7 +142,7 @@ def main() -> None:
 
     base_pct = summaries[0]["task_avg_pct"]
     print("=== Terminal-Bench 2.0 Evaluation Summary ===")
-    print(f"Reference (CAMEL-AI SETA paper, Qwen3-8B): Base {SETA_PAPER_BASE_PCT:.1f}% -> RL {SETA_PAPER_RL_PCT:.1f}%")
+    print(f"Reference (CAMEL-AI SETA paper, Qwen3-8B): Base {SETA_PAPER_BASE_PCT:.1f}% -> RL mean {SETA_PAPER_RL_MEAN_PCT:.1f}% (best {SETA_PAPER_RL_BEST_PCT:.1f}%)")
     print()
     header = f"{'Run':<36} {'Tasks':>5} {'OK/Tot':>9} {'Pass':>6} {'Score%':>7} {'ΔBase':>7} {'Turns':>6}"
     print(header)
